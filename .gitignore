@@ -1,0 +1,35 @@
+# Build outputs
+/build/
+/bin/
+/obj/
+*.apk
+*.aab
+*.apks
+*.idsig
+*.dex
+
+# Keystore / signing (keep local only)
+debug.jks
+*.jks
+*.keystore
+*.pem
+local.properties
+
+# Local toolchains (not part of source)
+toolbin/
+tools/
+
+# IDE / editor
+.vscode/
+.idea/
+*.iml
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs / temp
+*.log
+*.tmp
+*.bak
