@@ -2,18 +2,22 @@ package com.win11.skipads;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
@@ -39,7 +43,7 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
     private static final int P_HOME = 0, P_RULES = 1, P_HISTORY = 2,
-            P_EXCLUDE = 3, P_ABOUT = 4, PAGE_COUNT = 5;
+            P_EXCLUDE = 3, P_APPS = 4, P_ABOUT = 5, PAGE_COUNT = 6;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private MicaDrawable mica;
@@ -130,8 +134,8 @@ public class MainActivity extends Activity {
         navRail.setLayoutParams(navLp);
         navRail.setPadding(Ui.dp(this, 5), Ui.dp(this, 8), Ui.dp(this, 5), Ui.dp(this, 8));
 
-        String[] names = {"主页", "规则", "记录", "白名单", "关于"};
-        int[] icons = {Icons.PLAY, Icons.SETTINGS, Icons.LIST, Icons.CHECK, Icons.INFO};
+        String[] names = {"首页", "规则", "记录", "白名单", "应用", "关于"};
+        int[] icons = {Icons.PLAY, Icons.SETTINGS, Icons.LIST, Icons.CHECK, Icons.APPS, Icons.INFO};
         for (int i = 0; i < PAGE_COUNT; i++) {
             final int page = i;
             LinearLayout item = Ui.col(this);
@@ -177,6 +181,7 @@ public class MainActivity extends Activity {
             case P_RULES: buildRules(box, sv); break;
             case P_HISTORY: buildHistory(box); break;
             case P_EXCLUDE: buildExclude(box); break;
+            case P_APPS: buildAppRules(box); break;
             default: buildAbout(box); break;
         }
         sv.addView(box);
@@ -189,7 +194,7 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    /* ---------- 主页 ---------- */
+    /* ---------- 首页 ---------- */
 
     private void buildHome(LinearLayout box) {
         box.addView(sectionTitle("服务状态"));
@@ -199,7 +204,7 @@ public class MainActivity extends Activity {
         card.addView(Ui.text(this, "无障碍服务", 15, Ui.TEXT, true));
         card.addView(Ui.space(0, Ui.dp(this, 8)));
         TextView st = Ui.text(this,
-                enabled ? "● 已开启 · 正在自动跳过开屏广告" : "○ 未开启 · 需要手动授权一次",
+                enabled ? "● 已开启 · 正在自动跳过开屏广告" : "● 未开启 · 需要手动授权一次",
                 12, enabled ? 0xFF4CAF50 : Ui.TEXT2, false);
         card.addView(st);
         card.addView(Ui.space(0, Ui.dp(this, 10)));
@@ -268,10 +273,10 @@ public class MainActivity extends Activity {
         tip.addView(Ui.text(this, "工作原理", 13, Ui.ACCENT, true));
         tip.addView(Ui.space(0, Ui.dp(this, 6)));
         TextView t = Ui.text(this,
-                "检测到“跳过 / skip / 关闭广告”文字或明确的关闭按钮（包括无文字的自绘广告）时自动点击。仅在应用启动后短时间内生效；白名单应用不处理。全部在本地运行，不联网、不上传。",
+                "检测到“跳过 / skip / 关闭广告”文字或明确的关闭按钮（包括无文字的自绘广告）时自动点击。支持按应用自定义规则（文字/控件ID/坐标）。仅在应用启动后短时间内生效；白名单应用不处理。全部在本地运行，不联网、不上传。",
                 11, Ui.TEXT2, false);
         t.setSingleLine(false);
-        t.setMaxLines(6);
+        t.setMaxLines(8);
         tip.addView(t);
         box.addView(tip);
     }
@@ -591,7 +596,6 @@ public class MainActivity extends Activity {
         search.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
         search.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        final EditText query = search;
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
@@ -605,6 +609,275 @@ public class MainActivity extends Activity {
         excludeList = Ui.card(this, Ui.CARD, 14);
         box.addView(excludeList);
         loadExcludedList("");
+    }
+
+    /* ---------- 按应用规则（借鉴李跳跳“按应用设置”思路） ---------- */
+
+    private void buildAppRules(final LinearLayout box) {
+        box.addView(sectionTitle("按应用规则"));
+        LinearLayout hint = Ui.card(this, Ui.CARD2, 14);
+        TextView h = Ui.text(this,
+                "给某个应用单独加规则：匹配文字 / 控件ID / 坐标点（百分比）。规则优先于全局关键词。适合自绘“跳过”按钮识别不到的情况。数据只保存在本机，可导出/导入 JSON。",
+                11, Ui.TEXT2, false);
+        h.setSingleLine(false);
+        h.setMaxLines(6);
+        hint.addView(h);
+        box.addView(hint);
+        box.addView(Ui.space(0, Ui.dp(this, 12)));
+
+        LinearLayout actions = Ui.card(this, Ui.CARD, 14);
+        TextView addBtn = Ui.button(this, "添加应用规则", Ui.ACCENT, 0xFFFFFFFF, 9);
+        addBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showAppPickerForRule(); }
+        });
+        actions.addView(addBtn);
+        actions.addView(Ui.space(0, Ui.dp(this, 8)));
+
+        LinearLayout row = Ui.row(this, Gravity.CENTER_VERTICAL);
+        TextView exportBtn = Ui.button(this, "导出规则", Ui.CARD2, Ui.TEXT, 8);
+        exportBtn.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        exportBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { exportRules(); }
+        });
+        row.addView(exportBtn);
+        row.addView(Ui.space(Ui.dp(this, 8), 0));
+        TextView importBtn = Ui.button(this, "导入规则", Ui.CARD2, Ui.TEXT, 8);
+        importBtn.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        importBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showImportDialog(); }
+        });
+        row.addView(importBtn);
+        actions.addView(row);
+        box.addView(actions);
+        box.addView(Ui.space(0, Ui.dp(this, 14)));
+
+        box.addView(sectionTitle("已配置的应用"));
+        final LinearLayout list = Ui.card(this, Ui.CARD, 14);
+        box.addView(list);
+
+        final List<String> pkgs = Data.packagesWithRules(this);
+        if (pkgs.isEmpty()) {
+            list.addView(Ui.text(this, "还没有按应用规则。点“添加应用规则”开始。", 11.5f, Ui.TEXT2, false));
+            return;
+        }
+        for (int i = 0; i < pkgs.size(); i++) {
+            final String pkg = pkgs.get(i);
+            final int count = Data.ruleCount(pkg, this);
+            LinearLayout line = Ui.row(this, Gravity.CENTER_VERTICAL);
+            LinearLayout left = Ui.col(this);
+            left.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            left.addView(Ui.text(this, Data.appLabel(this, pkg), 13, Ui.TEXT, false));
+            left.addView(Ui.text(this, pkg + " · " + count + " 条规则", 10.5f, Ui.TEXT2, false));
+            line.addView(left);
+            TextView edit = Ui.button(this, "编辑", Ui.CARD2, Ui.ACCENT, 7);
+            edit.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showRuleEditor(pkg); }
+            });
+            line.addView(edit);
+            list.addView(line);
+            if (i < pkgs.size() - 1) list.addView(Ui.space(0, Ui.dp(this, 10)));
+        }
+    }
+
+    private void showAppPickerForRule() {
+        final EditText input = new EditText(this);
+        input.setHint("输入应用包名（如 com.xxx.app）");
+        input.setSingleLine(true);
+        new AlertDialog.Builder(this)
+                .setTitle("添加应用规则")
+                .setMessage("先输入目标应用包名。也可以在白名单页查看包名。")
+                .setView(input)
+                .setPositiveButton("下一步", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String pkg = input.getText().toString().trim();
+                        if (pkg.length() == 0) { toast("包名不能为空"); return; }
+                        showRuleEditor(pkg);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showRuleEditor(final String pkg) {
+        final List<Data.Rule> rules = Data.rulesFor(pkg, this);
+        LinearLayout root = Ui.col(this);
+        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 6));
+        root.addView(Ui.text(this, Data.appLabel(this, pkg), 14, Ui.TEXT, true));
+        root.addView(Ui.text(this, pkg, 10.5f, Ui.TEXT2, false));
+        root.addView(Ui.space(0, Ui.dp(this, 10)));
+
+        final LinearLayout list = Ui.col(this);
+        root.addView(list);
+
+        final Runnable[] rerender = new Runnable[1];
+        rerender[0] = new Runnable() {
+            @Override public void run() {
+                list.removeAllViews();
+                if (rules.isEmpty()) {
+                    list.addView(Ui.text(MainActivity.this, "暂无规则。可添加：文字 / 控件ID / 坐标(百分比)。", 11.5f, Ui.TEXT2, false));
+                } else {
+                    for (int i = 0; i < rules.size(); i++) {
+                        final int idx = i;
+                        final Data.Rule r = rules.get(i);
+                        LinearLayout line = Ui.row(MainActivity.this, Gravity.CENTER_VERTICAL);
+                        TextView t = Ui.text(MainActivity.this, r.display(), 11.5f, r.enabled ? Ui.TEXT : Ui.TEXT2, false);
+                        t.setSingleLine(false);
+                        t.setMaxLines(3);
+                        t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                        line.addView(t);
+                        TextView toggle = Ui.button(MainActivity.this, r.enabled ? "停用" : "启用", Ui.CARD2, Ui.ACCENT, 7);
+                        toggle.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                r.enabled = !r.enabled;
+                                Data.setRulesFor(pkg, rules, MainActivity.this);
+                                rerender[0].run();
+                            }
+                        });
+                        line.addView(toggle);
+                        line.addView(Ui.space(Ui.dp(MainActivity.this, 6), 0));
+                        TextView del = Ui.button(MainActivity.this, "删除", Ui.CARD2, Ui.TEXT2, 7);
+                        del.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                rules.remove(idx);
+                                Data.setRulesFor(pkg, rules, MainActivity.this);
+                                rerender[0].run();
+                            }
+                        });
+                        line.addView(del);
+                        list.addView(line);
+                        list.addView(Ui.space(0, Ui.dp(MainActivity.this, 8)));
+                    }
+                }
+            }
+        };
+        rerender[0].run();
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(root);
+
+        new AlertDialog.Builder(this)
+                .setTitle("应用规则")
+                .setView(sv)
+                .setPositiveButton("添加规则", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { showAddRuleDialog(pkg); }
+                })
+                .setNeutralButton("删除该应用规则", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Data.setRulesFor(pkg, new ArrayList<Data.Rule>(), MainActivity.this);
+                        showPage(P_APPS);
+                        toast("已删除该应用规则");
+                    }
+                })
+                .setNegativeButton("关闭", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { showPage(P_APPS); }
+                })
+                .show();
+    }
+
+    private void showAddRuleDialog(final String pkg) {
+        final String[] types = {"文字（如：跳过）", "控件ID（如：iv_close / 包名:id/xxx）", "坐标百分比（如：92,8 表示右上角）"};
+        final int[] chosen = {0};
+        final EditText value = new EditText(this);
+        value.setHint("输入匹配值");
+        final EditText delay = new EditText(this);
+        delay.setHint("延迟毫秒（可选，0-10000）");
+        delay.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 6));
+        TextView tip = Ui.text(this, "坐标用百分比：x,y（0-100）。例如 92,8 点右上角；88,50 点右中。", 11, Ui.TEXT2, false);
+        tip.setSingleLine(false); tip.setMaxLines(4);
+        box.addView(tip);
+        box.addView(Ui.space(0, Ui.dp(this, 8)));
+        box.addView(value);
+        box.addView(Ui.space(0, Ui.dp(this, 6)));
+        box.addView(delay);
+
+        new AlertDialog.Builder(this)
+                .setTitle("选择规则类型")
+                .setSingleChoiceItems(types, 0, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { chosen[0] = which; }
+                })
+                .setView(box)
+                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String v = value.getText().toString().trim();
+                        if (v.length() == 0) { toast("规则值不能为空"); return; }
+                        Data.Rule r = new Data.Rule();
+                        r.type = chosen[0] == 1 ? Data.TYPE_ID : (chosen[0] == 2 ? Data.TYPE_POINT : Data.TYPE_TEXT);
+                        r.value = v;
+                        try { r.delayMs = Integer.parseInt(delay.getText().toString().trim()); } catch (Exception ignored) { r.delayMs = 0; }
+                        if (r.delayMs < 0) r.delayMs = 0; if (r.delayMs > 10000) r.delayMs = 10000;
+                        if (r.type == Data.TYPE_POINT) {
+                            // normalize
+                            String norm = v.replace("，", ",");
+                            String[] parts = norm.split(",");
+                            if (parts.length != 2) { toast("坐标格式应为 x,y"); return; }
+                            try {
+                                float x = Float.parseFloat(parts[0].trim());
+                                float y = Float.parseFloat(parts[1].trim());
+                                if (x < 0 || x > 100 || y < 0 || y > 100) { toast("坐标范围 0-100"); return; }
+                                r.value = ((int) (x * 10)) / 10f + "," + ((int) (y * 10)) / 10f;
+                            } catch (Exception e) { toast("坐标格式错误"); return; }
+                        }
+                        Data.addRule(pkg, r, MainActivity.this);
+                        toast("已添加规则");
+                        showRuleEditor(pkg);
+                    }
+                })
+                .setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { showRuleEditor(pkg); }
+                })
+                .show();
+    }
+
+    private void exportRules() {
+        final String json = Data.exportRulesJson(this);
+        final EditText out = new EditText(this);
+        out.setText(json);
+        out.setTextSize(11);
+        out.setMinLines(6);
+        out.setMaxLines(12);
+        new AlertDialog.Builder(this)
+                .setTitle("导出规则 JSON")
+                .setView(out)
+                .setPositiveButton("复制", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("skip_rules", json));
+                            toast("已复制到剪贴板");
+                        }
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void showImportDialog() {
+        final EditText input = new EditText(this);
+        input.setHint("粘贴规则 JSON");
+        input.setMinLines(6);
+        input.setMaxLines(12);
+        new AlertDialog.Builder(this)
+                .setTitle("导入规则 JSON")
+                .setView(input)
+                .setPositiveButton("合并导入", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        int n = Data.importRulesJson(MainActivity.this, input.getText().toString(), false);
+                        if (n < 0) toast("JSON 格式错误");
+                        else { toast("已导入 " + n + " 条规则"); showPage(P_APPS); }
+                    }
+                })
+                .setNeutralButton("覆盖导入", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        int n = Data.importRulesJson(MainActivity.this, input.getText().toString(), true);
+                        if (n < 0) toast("JSON 格式错误");
+                        else { toast("已覆盖导入 " + n + " 条规则"); showPage(P_APPS); }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private static final class AppItem {
@@ -680,13 +953,13 @@ public class MainActivity extends Activity {
     private void buildAbout(LinearLayout box) {
         box.addView(sectionTitle("关于"));
         LinearLayout card = Ui.card(this, Ui.CARD, 14);
-        card.addView(Ui.text(this, "广告跳过 1.0", 15, Ui.TEXT, true));
+        card.addView(Ui.text(this, "广告跳过 1.1", 15, Ui.TEXT, true));
         card.addView(Ui.space(0, Ui.dp(this, 8)));
         TextView d = Ui.text(this,
-                "基于无障碍服务实现，无需 Root、无需改目标应用。支持 Android 7–16。\n\n不申请网络权限，所有设置与统计仅保存在本机。",
+                "基于无障碍服务实现，无需 Root、无需改目标应用。支持 Android 7-16。\n\n不申请网络权限，所有设置与统计仅保存在本机。\n\nv1.1 新增：按应用自定义规则（文字/控件ID/坐标）、规则导入导出。",
                 11.5f, Ui.TEXT2, false);
         d.setSingleLine(false);
-        d.setMaxLines(10);
+        d.setMaxLines(12);
         card.addView(d);
         box.addView(card);
         box.addView(Ui.space(0, Ui.dp(this, 14)));
@@ -723,10 +996,10 @@ public class MainActivity extends Activity {
         box.addView(Ui.space(0, Ui.dp(this, 14)));
 
         TextView note = Ui.text(this,
-                "提示：部分 App 的跳过按钮为自绘控件，可能无法识别；可在「规则」里添加关键词，或在「白名单」里排除误触的应用。",
+                "提示：部分 App 的跳过按钮为自绘控件，可能无法识别；可在「规则」里添加关键词，或在「应用」里为该应用添加坐标/ID规则；也可在「白名单」里排除误触的应用。",
                 10.5f, Ui.TEXT2, false);
         note.setSingleLine(false);
-        note.setMaxLines(5);
+        note.setMaxLines(6);
         box.addView(note);
     }
 
